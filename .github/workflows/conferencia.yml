@@ -1,0 +1,41 @@
+name: Conferência do site real da Beauty & Care (só leitura)
+on:
+  workflow_dispatch:
+    inputs:
+      lista:
+        description: navegadores em JSON
+        default: '["safari","firefox","ios"]'
+permissions:
+  contents: write
+jobs:
+  qa:
+    runs-on: ${{ (matrix.browser == 'safari' || matrix.browser == 'ios') && 'macos-15' || 'ubuntu-latest' }}
+    timeout-minutes: 25
+    strategy:
+      fail-fast: false
+      max-parallel: 1
+      matrix:
+        browser: ${{ fromJSON(inputs.lista) }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with: { python-version: "3.12" }
+      - run: pip install selenium==4.27.1
+      - name: Liga o safaridriver
+        if: matrix.browser == 'safari' || matrix.browser == 'ios'
+        run: sudo safaridriver --enable
+      - name: Liga um iPhone no simulador
+        if: matrix.browser == 'ios'
+        run: |
+          DEV=$(xcrun simctl list devices available -j | python3 -c "import json,sys;d=json.load(sys.stdin)['devices'];l=[x for k,v in d.items() if 'iOS' in k for x in v if 'Pro Max' in x['name']];print(l[-1]['udid'] if l else '')")
+          echo "udid=$DEV"; xcrun simctl boot "$DEV"; xcrun simctl bootstatus "$DEV" -b
+      - name: Testa
+        run: python qa/bcreal.py ${{ matrix.browser }}
+      - name: Guarda o resultado numa branch
+        if: always()
+        run: |
+          mkdir -p out && cd out
+          git init -q -b r
+          git -c user.name=qa -c user.email=qa@example.invalid add -A
+          git -c user.name=qa -c user.email=qa@example.invalid commit -qm "resultado ${{ matrix.browser }}" --allow-empty
+          git push -f "https://x-access-token:${{ github.token }}@github.com/${{ github.repository }}" r:resultado-${{ matrix.browser }}
